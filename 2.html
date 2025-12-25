@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PHASE 1: FRAGMENT 2</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        * { box-sizing: border-box; -webkit-touch-callout: none; -webkit-user-select: none; touch-action: none; }
+        body { margin: 0; background: #FFC107; overflow: hidden; font-family: 'Press Start 2P', cursive; }
+        canvas { display: block; }
+        
+        #overlay, #win-screen, #fail-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; background: rgba(0,0,0,0.95); z-index: 200; }
+        #win-screen, #fail-screen { display: none; flex-direction: column; }
+        #fail-screen { background: rgba(123, 17, 19, 0.98); }
+        
+        .box { background: #FFC107; padding: 25px; border: 6px solid #000; text-align: center; position: relative; width: 85%; }
+        .close-btn { position: absolute; top: -12px; right: -12px; background: #7B1113; color: white; padding: 8px 12px; border: 4px solid #000; cursor: pointer; font-size: 12px;}
+        
+        #ui { position: absolute; bottom: 30px; left: 0; width: 100%; display: flex; justify-content: center; gap: 15px; padding: 0 10px; pointer-events: auto; z-index: 100; }
+        .btn-pro { width: 80px; height: 80px; background: #000; border: 4px solid #fff; border-radius: 12px; display: flex; justify-content: center; align-items: center; color: white; font-size: 8px; text-align: center; }
+        .btn-pro:active { transform: translateY(4px); background: #7B1113; }
+        
+        .win-nav { margin-top: 25px; display: flex; gap: 10px; justify-content: center; }
+        .nav-btn { background: #000; color: #fff; padding: 12px; border: 4px solid #fff; cursor: pointer; font-size: 8px; text-decoration: none; display: inline-block; }
+        
+        .fail-text { color: #fff; font-size: 10px; margin-bottom: 25px; text-align: center; line-height: 2.2; text-transform: uppercase; padding: 0 10px;}
+        #cooldown-box { color: #FFC107; font-size: 8px; margin-top: 10px; text-align: center; }
+    </style>
+</head>
+<body>
+
+<div id="overlay">
+    <div class="box">
+        <div class="close-btn" onclick="startGame()">X</div>
+        <p style="font-size: 9px; line-height: 1.8; color: #000;">
+            GRIEF II: THE BODY.<br>
+            A VESSEL FOR YOUR FAILURE.
+        </p>
+    </div>
+</div>
+
+<div id="fail-screen">
+    <div class="fail-text" id="fail-msg">ERROR.</div>
+    <div id="retry-container" style="display:flex; flex-direction:column; align-items:center; gap:10px;">
+        <div class="nav-btn" style="width: 240px;" id="retry-btn" onclick="resetLevel(false)">CONTINUE STRUGGLING?</div>
+        <div class="nav-btn" id="loser-btn" style="display:none; width: 240px; background: #FFC107; color: #000;" onclick="resetLevel(true)">I AM A PATHETIC LOSER</div>
+    </div>
+    <div id="cooldown-box"></div>
+</div>
+
+<div id="win-screen">
+    <div class="box">
+        <h2 style="font-size: 12px; color: #000; margin-bottom: 20px;">CONGRATULATIONS</h2>
+        <div class="win-nav">
+            <a href="index.html" class="nav-btn">PREV</a>
+            <a href="2.html" class="nav-btn">RESTART</a>
+            <a href="3.html" class="nav-btn">NEXT</a>
+        </div>
+    </div>
+</div>
+
+<div id="ui">
+    <div class="btn-pro" id="btn-0">???</div>
+    <div class="btn-pro" id="btn-1">???</div>
+    <div class="btn-pro" id="btn-2">???</div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const winScreen = document.getElementById('win-screen');
+const failScreen = document.getElementById('fail-screen');
+const failMsg = document.getElementById('fail-msg');
+const retryBtn = document.getElementById('retry-btn');
+const loserBtn = document.getElementById('loser-btn');
+const cooldownBox = document.getElementById('cooldown-box');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let state = "NOTE", countdown = 10.000, totalDeaths = 0;
+let keys = { right: false }, cooldownActive = false, isLoserRoute = false;
+
+const RED = "#7B1113", YELLOW = "#FFC107", BLACK = "#000000";
+const ZOOM = 0.60, PLAT_Y = (canvas.height / ZOOM) - 350;
+
+let player = { x: 360, y: 0, w: 32, h: 55, vx: 0, vy: 0, onGrd: false, eyeX: 0, hidden: false, isBlinking: false, blinkTimer: 100, baseH: 55 };
+let door = { x: (canvas.width / ZOOM) - 200, y: PLAT_Y - 100, w: 60, h: 90, scaleY: 1 };
+const wall = { x: (canvas.width / ZOOM) * 0.6, y: PLAT_Y - 150, w: 50, h: 120 };
+
+const uniqueInsults = [
+    "ARE YOU ACTUALLY STUPID?", "A TODDLER WOULD BE DONE BY NOW.", "IS YOUR BRAIN ON POWER-SAVER MODE?",
+    "STOP WASTING MY ELECTRICITY.", "LOOK AT YOU. PATHETIC.", "DO YOU NEED A TUTORIAL FOR WALKING?",
+    "MAYBE THIS GAME IS TOO HARD FOR YOU.", "I'VE SEEN ROCKS WITH BETTER REFLEXES.", "GIVE THE PHONE TO SOMEONE INTELLIGENT.",
+    "YOU ARE THE REASON WE HAVE WARNING LABELS.", "SIMPLY EMBARRASSING.", "YOUR PARENTS MUST BE DISAPPOINTED.",
+    "JUST ADMIT YOU CAN'T DO IT.", "ERROR: SKILL NOT FOUND.", "QUIT. IT'S BETTER FOR EVERYONE.",
+    "YOU'RE LITERALLY TRASH AT THIS.", "WHY ARE YOU STILL HERE?", "THE BODY IS WEAK, BUT YOUR MIND IS WORSE.",
+    "AN ABSOLUTE CLOWN PERFORMANCE.", "I'M RUNNING OUT OF PATIENCE."
+];
+
+function shuffleButtons() {
+    let actions = ["LEFT", "LEFT", "JUMP"], labels = ["???", "???", "???"];
+    if (isLoserRoute) { labels = ["RIGHT", "RIGHT", "RIGHT"]; actions = ["RIGHT", "RIGHT", "RIGHT"]; }
+    else if (totalDeaths === 6) { labels = ["RIGHT", "RIGHT", "RIGHT"]; actions = ["LEFT", "LEFT", "LEFT"]; }
+    else if (totalDeaths >= 7 && totalDeaths <= 9) { labels = ["RIGHT", "RIGHT", "LEFT"]; actions = ["RIGHT", "RIGHT", "LEFT"]; }
+    else if (totalDeaths >= 10) { labels = ["LEFT", "LEFT", "RIGHT"]; actions = ["RIGHT", "RIGHT", "LEFT"]; }
+
+    for(let i=0; i<3; i++) {
+        const btn = document.getElementById(`btn-${i}`);
+        btn.innerText = labels[i];
+        const newBtn = btn.cloneNode(true);
+        btn.parentNode.replaceChild(newBtn, btn);
+        newBtn.addEventListener('touchstart', (e) => { e.preventDefault(); handleInput(actions[i], true); });
+        newBtn.addEventListener('touchend', (e) => { e.preventDefault(); handleInput(actions[i], false); });
+    }
+}
+
+function handleInput(act, pressed) {
+    if(state !== "PLAY") return;
+    if(act === "LEFT" && pressed) player.vx = -95;
+    if(act === "RIGHT") keys.right = pressed;
+    if(act === "JUMP" && pressed && player.onGrd) { player.vy = -18; player.onGrd = false; }
+}
+
+function startGame() { document.getElementById('overlay').style.display = "none"; shuffleButtons(); state = "PLAY"; player.y = PLAT_Y - 100; }
+
+function triggerFail() {
+    state = "FAIL"; totalDeaths++;
+    failScreen.style.display = "flex";
+    keys.right = false; player.vx = 0;
+    failMsg.innerText = uniqueInsults[(totalDeaths - 1) % uniqueInsults.length];
+    if (totalDeaths >= 10) loserBtn.style.display = "block";
+    if (totalDeaths === 2 || totalDeaths === 4 || totalDeaths === 6 || totalDeaths > 10) startCooldown();
+}
+
+function startCooldown() {
+    cooldownActive = true; retryBtn.style.display = "none";
+    let timeRemaining = 6.174;
+    const trollPrefix = ["WAITING FOR YOUR EGO TO HEAL: ", "PROCESSING YOUR FAILURE: ", "RESETTING HUMAN GARBAGE: "];
+    let p = trollPrefix[Math.floor(Math.random()*3)];
+    const timerInterval = setInterval(() => {
+        timeRemaining -= 0.1;
+        cooldownBox.innerText = `${p}${Math.max(0, timeRemaining).toFixed(3)}s`;
+        if (timeRemaining <= 0) {
+            clearInterval(timerInterval);
+            cooldownBox.innerText = "";
+            retryBtn.style.display = "block";
+            cooldownActive = false;
+        }
+    }, 100);
+}
+
+function update() {
+    if (state !== "PLAY" && state !== "EXITING") return;
+    player.blinkTimer--;
+    if (player.blinkTimer <= 0) { player.isBlinking = !player.isBlinking; player.blinkTimer = player.isBlinking ? 8 : (Math.random() * 180 + 100); }
+
+    if (state === "PLAY") {
+        countdown -= 1/60;
+        let agedFactor = 1 - (Math.max(0, countdown) / 10);
+        player.h = player.baseH - (agedFactor * 45); 
+        player.w = 32 - (agedFactor * 25);
+        let speed = 9 - (agedFactor * 5);
+        
+        if (Math.abs(player.vx) > 1) { player.x += player.vx; player.vx *= 0.8; } 
+        else { player.x += (keys.right ? speed : 0); }
+
+        player.vy += 1.2; player.y += player.vy;
+        player.eyeX += ((keys.right ? 4 : 0) - player.eyeX) * 0.2;
+
+        if (player.x < 350) triggerFail(); 
+        if (player.x + player.w > wall.x && player.x < wall.x + wall.w && player.y < wall.y + wall.h) player.x = wall.x - player.w;
+        player.onGrd = false;
+        if (player.y + player.h > PLAT_Y) { player.y = PLAT_Y - player.h; player.vy = 0; player.onGrd = true; }
+        if (countdown <= 0 || player.y > (canvas.height/ZOOM)) triggerFail();
+        if (player.x > door.x) { state = "EXITING"; player.hidden = true; }
+    }
+    if (state === "EXITING") { door.scaleY -= 0.05; if (door.scaleY <= 0) { state = "WIN"; winScreen.style.display = "flex"; } }
+}
+
+function resetLevel(acceptedLoser) {
+    if (cooldownActive) return;
+    if (acceptedLoser) isLoserRoute = true;
+    failScreen.style.display = "none";
+    player.x = 360; player.y = PLAT_Y - 100; countdown = 10; player.w = 32; player.h = 55;
+    player.hidden = false; keys.right = false; player.vx = 0; player.vy = 0;
+    shuffleButtons(); state = "PLAY";
+}
+
+function draw() {
+    ctx.fillStyle = YELLOW; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.save(); ctx.scale(ZOOM, ZOOM);
+    ctx.fillStyle = RED; ctx.fillRect(-1000, PLAT_Y, 5000, 800);
+    ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+    for(let i=0; i<10; i++) {
+        ctx.beginPath(); ctx.moveTo(i*35, PLAT_Y); ctx.lineTo(i*35+17, PLAT_Y-90); ctx.lineTo(i*35+35, PLAT_Y); ctx.fill();
+    }
+    ctx.save(); ctx.translate(door.x + door.w/2, PLAT_Y); ctx.scale(1, door.scaleY);
+    ctx.fillStyle = BLACK; ctx.fillRect(-door.w/2, -door.h, door.w, door.h);
+    ctx.fillStyle = RED; ctx.fillRect(-door.w/2 + 6, -door.h + 6, door.w - 12, door.h - 12);
+    ctx.restore();
+    
+    if (!player.hidden) {
+        ctx.fillStyle = BLACK; ctx.fillRect(player.x, player.y, player.w, player.h);
+        ctx.fillStyle = YELLOW;
+        let ew = (player.w / 3.5), eh = (player.h / 5);
+        if (!player.isBlinking && player.h > 15) {
+            ctx.fillRect(player.x+(player.w*0.15)+player.eyeX, player.y+(player.h*0.2), ew, eh); 
+            ctx.fillRect(player.x+(player.w*0.55)+player.eyeX, player.y+(player.h*0.2), ew, eh);
+            ctx.fillStyle = BLACK; 
+            ctx.fillRect(player.x+(player.w*0.2)+player.eyeX, player.y+(player.h*0.25), ew/2, eh/2); 
+            ctx.fillRect(player.x+(player.w*0.6)+player.eyeX, player.y+(player.h*0.25), ew/2, eh/2);
+        } else if (player.h > 15) { ctx.fillRect(player.x+(player.w*0.15), player.y+(player.h*0.3), player.w*0.7, 2); }
+    }
+    ctx.restore();
+    if (state === "PLAY") {
+        ctx.fillStyle = RED; ctx.textAlign = "center"; ctx.font = "18px 'Press Start 2P'";
+        ctx.fillText(Math.max(0, countdown).toFixed(3), canvas.width/2, 80);
+    }
+    update(); requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
