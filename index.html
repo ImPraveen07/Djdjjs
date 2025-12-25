@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PHASE 1: FRAGMENT 1</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        * { box-sizing: border-box; -webkit-touch-callout: none; -webkit-user-select: none; touch-action: none; }
+        body { margin: 0; background: #FFC107; overflow: hidden; font-family: 'Press Start 2P', cursive; }
+        canvas { display: block; }
+        #overlay, #win-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; background: rgba(0,0,0,0.95); z-index: 200; }
+        #win-screen { display: none; flex-direction: column; }
+        .box { background: #FFC107; padding: 25px; border: 6px solid #000; text-align: center; position: relative; width: 85%; }
+        .close-btn { position: absolute; top: -12px; right: -12px; background: #7B1113; color: white; padding: 8px 12px; border: 4px solid #000; cursor: pointer; font-size: 12px;}
+        #ui { position: absolute; bottom: 30px; left: 0; width: 100%; display: flex; justify-content: space-between; padding: 0 25px; pointer-events: none; z-index: 100; }
+        .btn-pro { width: 80px; height: 80px; background: #000; border: 4px solid #fff; border-radius: 12px; pointer-events: auto; display: flex; justify-content: center; align-items: center; }
+        .btn-pro:active { transform: translateY(4px); background: #7B1113; }
+        .win-nav { margin-top: 25px; display: flex; gap: 15px; justify-content: center; }
+        .nav-btn { background: #000; color: #fff; padding: 12px; border: 4px solid #fff; cursor: pointer; font-size: 8px; text-decoration: none; }
+    </style>
+</head>
+<body>
+
+<div id="overlay">
+    <div class="box">
+        <div class="close-btn" onclick="startGame()">X</div>
+        <p style="font-size: 9px; line-height: 1.8; color: #000;">
+            THE FIRST BREATH IS A RACE TO THE LAST.<br>
+            DO NOT WASTE THE LIGHT.
+        </p>
+    </div>
+</div>
+
+<div id="win-screen">
+    <div class="box">
+        <h2 style="font-size: 12px; color: #000; margin-bottom: 20px;">CONGRATULATIONS</h2>
+        <div class="win-nav">
+            <div class="nav-btn" onclick="location.reload()">RESTART</div>
+            <a href="2.html" class="nav-btn">NEXT</a>
+        </div>
+    </div>
+</div>
+
+<div id="ui">
+    <div style="display:flex; gap:15px;">
+        <div class="btn-pro" id="l-btn"><div style="width:0;height:0;border-top:15px solid transparent;border-bottom:15px solid transparent;border-right:25px solid white;"></div></div>
+        <div class="btn-pro" id="r-btn"><div style="width:0;height:0;border-top:15px solid transparent;border-bottom:15px solid transparent;border-left:25px solid white;"></div></div>
+    </div>
+    <div class="btn-pro" id="jump-btn"><span style="color:white;font-size:10px;">JUMP</span></div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const winScreen = document.getElementById('win-screen');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let state = "NOTE", countdown = 6.174, msg = "", msgTimer = 0;
+let keys = { left: false, right: false };
+const RED = "#7B1113", YELLOW = "#FFC107", BLACK = "#000000";
+const ZOOM = 0.60; 
+const PLAT_Y = (canvas.height / ZOOM) - 350;
+
+let player = { 
+    x: 40, y: 0, w: 32, h: 55, vx: 0, vy: 0, 
+    onGrd: false, eyeX: 0, hidden: false, 
+    isBlinking: false, blinkTimer: 100,
+    hasJumped: false, safeLift: false, fallingFast: false
+};
+
+let door = { 
+    origX: (canvas.width / ZOOM) - 150,
+    x: (canvas.width / ZOOM) - 150, 
+    y: PLAT_Y - 100, w: 60, h: 90, scaleY: 1, 
+    pushing: false 
+};
+
+let pillar = { x: (canvas.width / ZOOM) * 0.58, y: -4000, w: 22, h: 4000, active: false };
+let lifter = { x: (canvas.width / ZOOM) * 0.48, y: (canvas.height / ZOOM) + 500, w: 80, h: 2000, active: false };
+
+const platforms = [
+    { x: -100, y: PLAT_Y, w: (canvas.width / ZOOM) * 0.58, h: 800 },
+    { x: (canvas.width / ZOOM) * 0.60, y: PLAT_Y, w: (canvas.width / ZOOM) * 0.5, h: 800 }
+];
+
+function startGame() { overlay.style.display = "none"; state = "PLAY"; player.y = PLAT_Y - 100; }
+
+const control = (id, key, val) => {
+    const el = document.getElementById(id);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[key] = val; });
+    el.addEventListener('touchend', (e) => { e.preventDefault(); keys[key] = !val; });
+};
+control('l-btn', 'left', true);
+control('r-btn', 'right', true);
+
+document.getElementById('jump-btn').addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if(state === "PLAY" && player.onGrd) {
+        player.vy = -18; player.onGrd = false; player.hasJumped = true; pillar.active = true;
+    }
+});
+
+function update() {
+    if (state === "NOTE" || state === "WIN") return;
+    if (msgTimer > 0) msgTimer--;
+
+    player.blinkTimer--;
+    if (player.blinkTimer <= 0) {
+        player.isBlinking = !player.isBlinking;
+        player.blinkTimer = player.isBlinking ? 8 : (Math.random() * 180 + 100); 
+    }
+
+    if (state === "PLAY") {
+        countdown -= 1/60;
+        let dir = keys.left ? -1 : (keys.right ? 1 : 0);
+        player.vx = dir * 8.5;
+        player.eyeX += (dir * 4 - player.eyeX) * 0.2;
+        player.vy += player.fallingFast ? 3.0 : 1.2; 
+        player.x += player.vx;
+        player.y += player.vy;
+
+        // DOOR PUSH: Only if moving right and near door WITHOUT falling first
+        if (!player.safeLift && player.x > door.x - 70) {
+            door.pushing = true;
+        }
+
+        if (door.pushing) {
+            door.x -= 35;
+            if (player.x + player.w > door.x) {
+                player.x = door.x - player.w;
+                player.vx = -40;
+                player.fallingFast = true;
+            }
+        }
+
+        if (pillar.active) {
+            if (pillar.y < PLAT_Y - 3500) pillar.y += 350; 
+            if (player.x + player.w > pillar.x && player.x < pillar.x + pillar.w && player.y < PLAT_Y) {
+                player.fallingFast = true; player.vx = 0; player.x = pillar.x - player.w - 1; 
+            }
+        }
+
+        if (!player.hasJumped && player.y > PLAT_Y + 250) {
+            msg = "FAIL"; msgTimer = 2; lifter.active = true; player.safeLift = true;
+        }
+        if (lifter.active && lifter.y > PLAT_Y) { lifter.y -= 12; }
+
+        player.onGrd = false;
+        let pList = [...platforms];
+        if (lifter.active) pList.push(lifter);
+        pList.forEach(p => {
+            if (player.x + player.w > p.x && player.x < p.x + p.w &&
+                player.y + player.h > p.y && player.y + player.h < p.y + p.h && player.vy >= 0) {
+                player.y = p.y - player.h; player.vy = 0; player.onGrd = true;
+                player.fallingFast = false;
+            }
+        });
+
+        if (player.y > (canvas.height / ZOOM) + 600 || countdown <= 0) {
+            msg = "FAIL"; msgTimer = 40; resetLevel();
+        }
+
+        if (player.safeLift && player.x > door.x + 5 && player.onGrd) { 
+            state = "EXITING"; player.hidden = true; 
+        }
+    }
+
+    if (state === "EXITING") {
+        door.scaleY -= 0.04; // Slower, smoother animation
+        if (door.scaleY <= 0) { 
+            door.scaleY = 0;
+            state = "WIN"; 
+            setTimeout(() => { winScreen.style.display = "flex"; }, 300);
+        }
+    }
+}
+
+function resetLevel() {
+    player.x = 40; player.y = PLAT_Y - 100; player.vx = 0; player.vy = 0;
+    player.hasJumped = false; player.safeLift = false; player.fallingFast = false;
+    pillar.y = -4000; pillar.active = false;
+    lifter.y = (canvas.height / ZOOM) + 500; lifter.active = false;
+    door.x = door.origX; door.pushing = false; door.scaleY = 1;
+    countdown = 6.174;
+}
+
+function draw() {
+    ctx.fillStyle = YELLOW;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.scale(ZOOM, ZOOM);
+    ctx.fillStyle = RED;
+    platforms.forEach(p => ctx.fillRect(p.x, p.y, p.w, p.h));
+    if (pillar.active) ctx.fillRect(pillar.x, pillar.y, pillar.w, pillar.h);
+    if (lifter.active) ctx.fillRect(lifter.x, lifter.y, lifter.w, lifter.h);
+
+    // Door Animation
+    ctx.save();
+    ctx.translate(door.x + door.w/2, PLAT_Y);
+    ctx.scale(1, door.scaleY);
+    ctx.fillStyle = BLACK; ctx.fillRect(-door.w/2, -door.h, door.w, door.h);
+    ctx.fillStyle = RED; ctx.fillRect(-door.w/2 + 6, -door.h + 6, door.w - 12, door.h - 12);
+    ctx.restore();
+
+    if (!player.hidden) {
+        ctx.fillStyle = BLACK; ctx.fillRect(player.x, player.y, player.w, player.h);
+        ctx.fillStyle = YELLOW;
+        if (!player.isBlinking) {
+            ctx.fillRect(player.x+5+player.eyeX, player.y+12, 9, 11); ctx.fillRect(player.x+18+player.eyeX, player.y+12, 9, 11);
+            ctx.fillStyle = BLACK; ctx.fillRect(player.x+7+player.eyeX, player.y+15, 4, 5); ctx.fillRect(player.x+20+player.eyeX, player.y+15, 4, 5);
+        } else { ctx.fillRect(player.x+5+player.eyeX, player.y+17, 22, 2); }
+    }
+    ctx.restore();
+    
+    if (state !== "NOTE" && state !== "WIN") {
+        ctx.fillStyle = RED; ctx.textAlign = "center"; ctx.font = "18px 'Press Start 2P'";
+        ctx.fillText(Math.max(0, countdown).toFixed(3), canvas.width/2, 80);
+    }
+    if (msgTimer > 0) {
+        ctx.fillStyle = BLACK; ctx.font = "30px 'Press Start 2P'"; ctx.textAlign = "center";
+        ctx.fillText(msg, canvas.width/2, canvas.height/2);
+    }
+    update();
+    requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
